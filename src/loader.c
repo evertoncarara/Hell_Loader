@@ -808,7 +808,7 @@ void main() {
                     break;
                 }                
 
-                rename_file(fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+                move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
             break;
             
             // Then test for executables
