@@ -557,7 +557,7 @@ void main() {
     current_dir_cluster = 0;
     
     /*** Move file test ***/
-    strcpy_(src, "io.sys");
+    /*strcpy_(src, "io.sys");
     strcpy_(dst, "flash2/fb/sb16");
     move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
     
@@ -594,10 +594,10 @@ void main() {
     //      xcopy2.exe
     //      read.me
     //      go.bat    
-
+*/
 
     /*** Move directory test ***/
-    strcpy_(src, "flash2");
+    /*strcpy_(src, "flash2");
     strcpy_(dst, "progs");
     move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
     
@@ -612,7 +612,7 @@ void main() {
     strcpy_(src, "progs/flash");
     strcpy_(dst, "progs");
     move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
- 
+ */
     
     
     // Command line interface

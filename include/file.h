@@ -90,7 +90,7 @@ void list_files(struct Root_Entry *dir_entry, uint16_t count) {
     uint8_t hour, min;
     uint8_t mon, day;
     uint16_t year;
-    uint16_t entry;
+    uint16_t entry, count_file = 0;
     uint32_t total_size = 0;       
        
        
@@ -122,6 +122,7 @@ void list_files(struct Root_Entry *dir_entry, uint16_t count) {
             }   
             
             if (dir_entry->attributes == ARCHIVE) {            
+                count_file++;
                 str[j++] = '.';
                 str[j++] = dir_entry->name[8];
                 str[j++] = dir_entry->name[9];
@@ -148,7 +149,7 @@ void list_files(struct Root_Entry *dir_entry, uint16_t count) {
                     break;      
         }
     }
-    printf_("\t%d files\t%d bytes\n", entry, total_size);
+    printf_("\t%d files\t%d bytes\n", count_file, total_size);
 }
 
 
@@ -430,16 +431,16 @@ void make_dir (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_ent
     char target_token[20];
     uint8_t dir_not_found;
 
-    follow_path (fat, bpb, current_dir_entry, current_dir_cluster, name, temp_ram_area, target_token, &dir_not_found, &parent_cluster);        
-    
-    // Verifies if the directory already exist in current directory    
-    printf_("target_token: %s\n",target_token);
-    printf_("parent_cluster: %X\n",parent_cluster);
+    entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, name, temp_ram_area, target_token, &dir_not_found, &parent_cluster);
+    if (entry == NULL)    
+        return;        
+            
     if (!valid_fat16_dirname(target_token)) {
         printf_("Invalid directory name: '%s'\n",target_token);
         return;
     }
-
+    
+    // Verifies if the directory already exist in current directory
     if (!dir_not_found) {
         printf_("'%s' already exist bastard!!!\n",name);
         return;    
@@ -512,14 +513,18 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
     char target_token[50];
 
 
-    /*** Searches for target file entry on source directory ***/
+    /*** 1) Searches for target file entry on source directory ***/
 
     target_dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, name, temp_ram_area, target_token, NULL, &target_cluster);
     
     // Here 'target_token' must be the target file name
-    fat_standard(upper_case(target_token), fat_std);
-    
+    if (!valid_fat16_filename(target_token)) { // 'target_token' is file
+        printf_("'%s' is an invalid file name bastard!!!\n", target_token);
+        return;
+    }    
+            
     // Searches the file in directory
+    fat_standard(upper_case(target_token), fat_std);
     file_entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
     if (file_entry == 0) {
         printf_("File '%s' not found bastard!!!\n", target_token);
@@ -531,14 +536,13 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
         return;    
     }
     
-    printf_("delete '%s'\n",file_entry->name);
+    
+    /*** 2) Remove entry on source directory ***/
+
     // To remove a file, set 0xE5 to the DIR_Name[0] to free the entry.
     //  https://elm-chan.org/docs/fat_e.html#dir_struct
     file_entry->name[0] = 0xE5;
-    printf_("delete '%s'\n",file_entry->name);
-    printf_("file_entry->current_cluster_low %X\n",file_entry->current_cluster_low);
-    printf_("target_cluster: %X\n",target_cluster);
-    printf_("target_dir_entry: %X\n",target_dir_entry);
+
     
     // Update current directory on disk
     update_disk_dir ((uint8_t *)target_dir_entry, bpb, target_cluster, temp_ram_area);
@@ -547,10 +551,13 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
     if (target_cluster == current_dir_cluster)
         memcpy_((uint8_t *)current_dir_entry, (uint8_t *)target_dir_entry, bpb->root_entry_count * 32); 
         
+    
+    
+    /*** 3) Frees the file cluster chain ***/
+    
     free_cluster = file_entry->current_cluster_low;
     do {
         next_cluster = fat16[free_cluster];
-        printf_("free_cluster: %X\n",free_cluster);
         fat16[free_cluster] = 0;
         free_cluster = next_cluster; 
     } while(next_cluster < END_OF_CHAIN);
@@ -565,7 +572,7 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
 //            mv flash2 flash2/fb
 void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, uint16_t current_dir_cluster, char *src, char *dst, uint32_t temp_ram_area) {
     
-    uint16_t entry_src_cluster, src_dir_cluster;
+    uint16_t entry_src_cluster, src_dir_cluster = 0;
     uint8_t src_file_specified, dst_file_specified;
     struct Root_Entry *entry, *target_dir_entry;
     uint16_t i;
