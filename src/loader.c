@@ -554,8 +554,66 @@ void main() {
     
     strcpy_(current_dir, "root");   
     prompt(current_dir);
-    current_dir_cluster = 0;  
+    current_dir_cluster = 0;
+    
+    /*** Move file test ***/
+    strcpy_(src, "io.sys");
+    strcpy_(dst, "flash2/fb/sb16");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "flash2/fb/sb16/io.sys");
+    strcpy_(dst, "flash2/fb/io2.sys");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "flash2/fb/io2.sys");
+    strcpy_(dst, "/");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "flash2/run.bat");
+    strcpy_(dst, "./");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "flash2/xcopy.exe");
+    strcpy_(dst, "./xcopy2.exe");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "flash2/fb/read.me");
+    strcpy_(dst, "/read.me");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);  
 
+    strcpy_(src, "/flash2/fb/go.bat");
+    strcpy_(dst, "./flash2");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "./flash2/go.bat");
+    strcpy_(dst, "./");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    // After tests, root contains 
+    //      io2.sys
+    //      run.bat
+    //      xcopy2.exe
+    //      read.me
+    //      go.bat    
+
+
+    /*** Move directory test ***/
+    strcpy_(src, "flash2");
+    strcpy_(dst, "progs");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "progs/flash2");
+    strcpy_(dst, "progs/flash");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "progs");
+    strcpy_(dst, "/progs");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+    
+    strcpy_(src, "progs/flash");
+    strcpy_(dst, "progs");
+    move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
+ 
+    
     
     // Command line interface
     while(1) {
@@ -567,7 +625,7 @@ void main() {
             
         // Commands first
         switch (get_command(token)) {
-            case LS: // Target dir must specify the dot entry. e.g. ls subdir/.
+            case LS: 
                 struct Root_Entry *dir_entry = current_dir_entry;
                 
                 get_token(cmd_line, n, dst);   
@@ -575,8 +633,7 @@ void main() {
                 if (strlen_(dst) != 0) 
                     dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, dst, TEMP_LOAD_ADDR, NULL, NULL, NULL);
  
-                list_files(dir_entry, bpb->root_entry_count);
-                
+                list_files(dir_entry, bpb->root_entry_count);              
             break;
             
             case CD:

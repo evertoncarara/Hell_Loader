@@ -175,6 +175,7 @@ int get_free_clusters(uint8_t *fat, struct BPB *bpb, uint32_t count, uint16_t *c
 // Follows a directory path tokenizing it
 //  Return:
 //          - 'entry' points the last directory in path
+//              - NULL if some directory in the path was not found
 //          - last 'token' of string path
 //          - 'file_specified' 
 //              1: file name specified in path (name NOT found as directory)
@@ -245,10 +246,8 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
     else { // In case o of directory, load it 
         strcpy_(dst_name, token);
         fat_standard(upper_case(dst_name), fat_std);        
-        printf_("follow_path: searching '%s'\n", dst_name);    
         target_entry = find_file(entry, bpb->root_entry_count, fat_std);
         if (target_entry != 0 && target_entry->attributes == DIRECTORY) { 
-            printf_("load '%s'\n",dst_name);
             *file_specified = 0;
                     
             *target_cluster = target_entry->current_cluster_low;        
@@ -259,9 +258,6 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
             entry = (struct Root_Entry *)temp_ram_area;        
         }
     }
-
-   
-    printf_("target_cluster: %X\n", *target_cluster);   
         
     // Return the last loaded directory 
     return entry;
@@ -308,7 +304,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
 
     
     
-    /*** Searches for destination file entry on destination directory ***/
+    /*** Searches for destination file entry on destination directory before copy ***/
     uint16_t dst_cluster;  
     entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, dst, temp_ram_area, target_token, &file_specified, &dst_cluster);        
   
@@ -421,7 +417,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
     
     // Update current directory on RAM
     if (dst_cluster == current_dir_cluster)
-        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)temp_ram_area, bpb->root_entry_count * 32); 
+        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)dst_dir_entry, bpb->root_entry_count * 32); 
 }
 
 
@@ -503,7 +499,7 @@ void make_dir (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_ent
     
     // Update current directory on RAM
     if (parent_cluster == current_dir_cluster)
-        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)temp_ram_area, bpb->root_entry_count * 32); 
+        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)parent_entry, bpb->root_entry_count * 32); 
 }
 
 
@@ -565,81 +561,121 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
 
 
 
+// Known bug: move a directory to a sub-directory inside his own 
+//            mv flash2 flash2/fb
 void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, uint16_t current_dir_cluster, char *src, char *dst, uint32_t temp_ram_area) {
     
-    uint16_t src_cluster, target_cluster;
+    uint16_t entry_src_cluster, src_dir_cluster;
     uint8_t src_file_specified, dst_file_specified;
     struct Root_Entry *entry, *target_dir_entry;
     uint16_t i;
     char fat_std[20];
-    char target_token[20],  src_file_name[12];
+    char src_name[FILE_NAME_SIZE + 1], dst_name[FILE_NAME_SIZE + 1];
     uint8_t src_entry[32];
     uint8_t mv_dir = 0;
+    char arg_src[20], arg_dst[20];
+    
+    strcpy_(arg_src, src);
+    strcpy_(arg_dst, dst);
 
     
-    /*** Searches for source file entry on source directory ***/
+    /*** 1) Searches for source file/directory entry in the source directory ***/
 
-    target_dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, src, temp_ram_area, target_token, &src_file_specified, &src_cluster);
+    target_dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, src, temp_ram_area, src_name, &src_file_specified, &entry_src_cluster);
+ 
+    // When moving file, 'entry_src_cluster' corresponds to the parent directory cluster of the file entry
+    // When moving directory, 'entry_src_cluster' corresponds to the directory cluster 
     
-    // In case of directory renaming
-    if (!src_file_specified && target_dir_entry != 0 && target_dir_entry->name[0] == '.') {
+
+    
+    // In case of directory moving 'entry_src_cluster' is changed to its parent cluster
+    // to allow access to its entry
+    // target_dir_entry->name[0] == '.' --> not root
+    if (target_dir_entry != 0 && target_dir_entry->name[0] == '.' && !src_file_specified) {
         mv_dir = 1;
-        target_cluster = target_dir_entry->current_cluster_low;
-        target_dir_entry++; // points the parent entry
-        src_cluster = target_dir_entry->current_cluster_low;
+       
+        // Get . reference, the cluster correspondig to target_dir_entry
+        src_dir_cluster = target_dir_entry->current_cluster_low;
         
-        // Load parent directory
-        if (src_cluster == 0)
+        // Get .. reference, the cluster correspondig to the parent of target_dir_entry
+        target_dir_entry++; // points the parent entry
+        entry_src_cluster = target_dir_entry->current_cluster_low;
+      
+        // Load the parent directory
+        if (entry_src_cluster == 0)
             load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
         else
-            load_file(fat, src_cluster, temp_ram_area, bpb, temp_ram_area);    
+            load_file(fat, entry_src_cluster, temp_ram_area, bpb, temp_ram_area);    
         target_dir_entry = (struct Root_Entry *)temp_ram_area;
     }
     
-    // Here 'target_token' is file or directory name
-    fat_standard(upper_case(target_token), fat_std);
-    strcpy_(src_file_name, target_token);
+    // Here 'entry_src_cluster' is the cluster where is the source entry of directory/file
+    // Here 'target_dir_entry' points the directory where is the source entry of directory/file
     
-    // Searches the file in source directory
+    // Searches the 'src_name' entry in its parent directory
+    // Here 'src_name' is file or directory name
+    fat_standard(upper_case(src_name), fat_std);
     entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
     if (entry == 0) {
-        printf_("'%s' not found bastard!!!\n", target_token);
+        printf_("'%s' not found bastard!!!\n", src_name);
         return;
     }
     
     if (entry->attributes != ARCHIVE && entry->attributes != DIRECTORY) {
-        printf_("'%s' is not a file/directory bastard!!!\n", target_token);
+        printf_("'%s' is not a file/directory bastard!!!\n", src_name);
         return;    
     }
     
-    // Save file entry information
+    // Save the found entry information
     memcpy_(src_entry, entry, 32);
     
-    printf_("src_entry: %s\n",src_entry);
     
-    // To remove a file, set 0xE5 to the DIR_Name[0] to free the entry.
-    //  https://elm-chan.org/docs/fat_e.html#dir_struct
-    entry->name[0] = 0xE5;
-    update_disk_dir ((uint8_t *)target_dir_entry, bpb, src_cluster, temp_ram_area);
+    
+    
 
-    // Update current directory on RAM
-    if (src_cluster == current_dir_cluster)
-        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)temp_ram_area, bpb->root_entry_count * 32); 
-
-     
-    /*** Searches for destination file entry on destination directory ***/
+    /*** 2) Searches for destination entry on destination directory before move ***/
     
     uint16_t dst_cluster;  
-    target_dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, dst, temp_ram_area, target_token, &dst_file_specified, &dst_cluster);        
+    target_dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, dst, temp_ram_area, dst_name, &dst_file_specified, &dst_cluster);        
+
+    // 'dst_cluster' corresponds to the last FOUND directory in the path
+
     
-    if (!dst_file_specified)
-        strcpy_(target_token, src_file_name);
+    if (target_dir_entry == NULL) {
+        printf_("Target '%s' not found bastard!!!. Move operation aborted.\n",arg_dst);
+        return;
+    }
     
-    // Searches the file in destination directory
-    fat_standard(upper_case(target_token), fat_std);
+    // Moving the same directory on the same current directory (e.g. mv test test)
+    if (((struct Root_Entry *)src_entry)->current_cluster_low == dst_cluster) { 
+        printf_("'%s' and '%s' are the same.\n",arg_src, arg_dst);
+        puts_("Move aborted.\n");
+        return;
+    }
+   
+    // When moving file, if 'dst_file_specified'' is false,
+    // means the destination is a directory, so the destination file
+    // will have the same name as the source
+    if (!dst_file_specified) 
+        strcpy_(dst_name, src_name);
+    
+    // In the below tests 'dst_name' is directory or file
+    else if (mv_dir && !valid_fat16_dirname(dst_name)) { // 'dst_name' is directory
+        printf_("'%s' is an invalid directory name bastard!!!\n", dst_name);
+        return;
+    }
+    else if (!mv_dir && !valid_fat16_filename(dst_name)) { // 'dst_name' is file
+        printf_("'%s' is an invalid file name bastard!!!\n", dst_name);
+        return;
+    }
+    
+    // Searches 'dst_name' in destination directory   
+    // Here 'dst_name' is file or directory name
+    fat_standard(upper_case(dst_name), fat_std);    
     entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
-    if (entry == 0) {
-        // Find entry on destination directory
+    if (entry == 0) { // name not found in destination directory
+        
+        // Find available entry on destination directory
         for (i = 0, entry = target_dir_entry; i < bpb->root_entry_count; i++, entry++) {
             if (entry->name[0] == 0 || entry->name[0] == (char)0xE5)
                 break;
@@ -649,34 +685,69 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
             puts_("ERROR: no entry available in the current directory\n");
             return;
         }
-    }   
+    }
+   
     // If found, overwrites the entry
+   
+ 
+    // entry->name[0] > 0 : entry available
+    if (entry->name[0] > 0 && entry->current_cluster_low == ((struct Root_Entry *)src_entry)->current_cluster_low) {
+        printf_("'%s' and '%s' are the same.\n",arg_src, arg_dst);
+        puts_("Move aborted.\n");
+        return;
+    }    
+   
     
-    
-    // Set destination file attributes
+    // Set destination file attributes with source file attributes
     memcpy_(entry, src_entry, 32);
-    fat_standard(upper_case(target_token), entry->name);
-    
-    // Update current directory on RAM
-    if (dst_cluster == current_dir_cluster)
-        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)temp_ram_area, bpb->root_entry_count * 32); 
+    fat_standard(upper_case(dst_name), entry->name);
 
     update_disk_dir ((uint8_t *)target_dir_entry, bpb, dst_cluster, temp_ram_area);
     
+    // Update current directory on RAM
+    if (dst_cluster == current_dir_cluster)
+        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)target_dir_entry, bpb->root_entry_count * 32); 
+
         
-    // In case of directory, update references to parent (..) inside the moved directory
+    // In case of moving directory inside other, update reference to parent (..) 
+    // inside the moved directory
     if (mv_dir) {
         struct Root_Entry *dot_dot_entry;
-        load_file(fat, target_cluster, temp_ram_area, bpb, temp_ram_area);    
-        dot_dot_entry = entry = (struct Root_Entry *)temp_ram_area;
-        //printf_("%s: %X\n",dot_dot_entry->name, dot_dot_entry->current_cluster_low);
-        dot_dot_entry++;
-        //printf_("%s: %X\n",dot_dot_entry->name,dot_dot_entry->current_cluster_low);
-        dot_dot_entry->current_cluster_low = dst_cluster;
-        //printf_("updated %s: %X\n",dot_dot_entry->name,dot_dot_entry->current_cluster_low);
         
-        update_disk_dir ((uint8_t *)entry, bpb, target_cluster, temp_ram_area);
+        // 'src_dir_cluster' cluster of the move directory
+        load_file(fat, src_dir_cluster, temp_ram_area, bpb, temp_ram_area);    
+        dot_dot_entry = entry = (struct Root_Entry *)temp_ram_area;
+        dot_dot_entry++;
+        dot_dot_entry->current_cluster_low = dst_cluster;        
+        update_disk_dir ((uint8_t *)entry, bpb, src_dir_cluster, temp_ram_area);
     }
+    
+    
+
+    /*** 3) Remove entry from source directory ***/
+    
+    // Load the source directory
+    if (entry_src_cluster == 0)
+        load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
+    else
+        load_file(fat, entry_src_cluster, temp_ram_area, bpb, temp_ram_area);    
+    target_dir_entry = (struct Root_Entry *)temp_ram_area;
+    
+    // Here 'src_name' is file or directory name
+    fat_standard(upper_case(src_name), fat_std);
+    
+    // Searches the name in the source directory
+    entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
+    
+    // To remove a file/directory, set 0xE5 to the DIR_Name[0] to free the entry.
+    //  https://elm-chan.org/docs/fat_e.html#dir_struct
+    entry->name[0] = 0xE5;
+    update_disk_dir ((uint8_t *)target_dir_entry, bpb, entry_src_cluster, temp_ram_area);
+
+    // Update current directory on RAM
+    if (entry_src_cluster == current_dir_cluster)
+        memcpy_((uint8_t *)current_dir_entry, (uint8_t *)target_dir_entry, bpb->root_entry_count * 32); 
+
 }
 
 

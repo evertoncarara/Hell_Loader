@@ -1,4 +1,5 @@
-- move/mv: atualizar rename_file
+- testar retorno de follow_path e cancelar operação em caso de NULL
+- verificar nomes invalidos nas funções que envolvem arquivos e diretórios
 - refatorar funções que tem fat, bpb, e temp_ram_area, colocar esses como os primeiros parametros
 - Remover prints: file.h, disk.h, loader.c
 - Trocar get_token por strtok
