@@ -20,15 +20,16 @@ char *upper_case(char *str) {
 struct Root_Entry *find_file(struct Root_Entry *dir_entry, uint16_t count, char *name) {
     
     uint16_t found = 1;
-    struct Root_Entry *search_entry = (struct Root_Entry *)0;  
+    struct Root_Entry *search_entry = (struct Root_Entry *)0;
+    char name_fat_std[FILE_NAME_SIZE];
     
-    upper_case(name);
-    
+    fat_standard(upper_case(name), name_fat_std);  
+   
     for(uint16_t entry = 0; entry < count; entry++, dir_entry++)  {
         
         found = 1;     
         for(uint8_t c = 0; c < FILE_NAME_SIZE; c++) {
-            if (dir_entry->name[c] != name[c]) {
+            if (dir_entry->name[c] != name_fat_std[c]) {
                 found = 0;
                 search_entry = (struct Root_Entry *)0;
                 break;
@@ -50,7 +51,7 @@ int load_file(uint8_t *fat, uint16_t init_cluster, uint32_t addr, struct BPB *bp
     uint16_t current_cluster = init_cluster;
     uint32_t current_load_addr = addr;
     uint32_t end;
-    char key; 
+    char key;    
      
     // Read the file cluster by cluster 
     while(current_cluster < END_OF_CHAIN) {    
@@ -185,7 +186,7 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
 
     uint16_t aux_cluster;
     struct Root_Entry *entry, *target_entry;
-    char token[20], fat_std[20], *next, dst_name[20];
+    char token[20], *next, dst_name[20];
 
     // Set the initial directory for file search
     if (current_dir_cluster == 0 || name[0] == '/') {    // current_dir_cluster == 0: current directory is root 
@@ -209,8 +210,7 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
         }
         
         // Here 'token' should be a directory name
-        fat_standard(upper_case(token), fat_std);
-        entry = find_file(entry, bpb->root_entry_count, fat_std);
+        entry = find_file(entry, bpb->root_entry_count, token);
         
         if (entry == 0) {
             printf_("'%s' not found bastard!!!\n", token);
@@ -246,8 +246,7 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
         *file_specified = 0; // load_root_dir() already called in the begining of function
     else { // In case o of directory, load it 
         strcpy_(dst_name, token);
-        fat_standard(upper_case(dst_name), fat_std);        
-        target_entry = find_file(entry, bpb->root_entry_count, fat_std);
+        target_entry = find_file(entry, bpb->root_entry_count, dst_name);
         if (target_entry != 0 && target_entry->attributes == DIRECTORY) { 
             *file_specified = 0;
                     
@@ -274,20 +273,18 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
     uint16_t i;
     uint32_t src_fsize;
     uint16_t *fat16 = (uint16_t *)fat;
-    char fat_std[20];
     char target_token[20], dst_name[12], src_file_name[12];
 
 
-    /*** Searches for source file entry on source directory ***/
+    /*** 1) Searches for source file entry on source directory ***/
 
     entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, src, temp_ram_area, target_token, &file_specified, &target_cluster);
     
     // Here 'target_token' must be the source file name
-    fat_standard(upper_case(target_token), fat_std);
     strcpy_(src_file_name, target_token);
     
     // Searches the file in source directory
-    entry = find_file(entry, bpb->root_entry_count, fat_std);
+    entry = find_file(entry, bpb->root_entry_count, target_token);
     if (entry == 0) {
         printf_("File '%s' not found bastard!!!\n", target_token);
         return;
@@ -305,7 +302,8 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
 
     
     
-    /*** Searches for destination file entry on destination directory before copy ***/
+    /*** 2) Searches for destination file entry on destination directory before copy ***/
+    
     uint16_t dst_cluster;  
     entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, dst, temp_ram_area, target_token, &file_specified, &dst_cluster);        
   
@@ -326,8 +324,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
             return;
         }
         
-        fat_standard(upper_case(dst_name), fat_std);
-        aux_entry = find_file(entry, bpb->root_entry_count, fat_std);
+        aux_entry = find_file(entry, bpb->root_entry_count, dst_name);
           
         if (aux_entry != 0 && aux_entry->attributes == ARCHIVE) { // destination file specified
             printf_("'%s' already exist on destination directory!\n",dst_name);
@@ -346,8 +343,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
 
         
         // Verifies if the source file already exists in the destination directory
-        fat_standard(upper_case(src_file_name), fat_std);
-        aux_entry = find_file(entry, bpb->root_entry_count, fat_std);
+        aux_entry = find_file(entry, bpb->root_entry_count, src_file_name);
         if (aux_entry != 0 && aux_entry->attributes == ARCHIVE) {
             printf_("'%s' already exist on destination directory!\n",src_file_name);
             puts_("Aborting copy.\n");
@@ -366,7 +362,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
     
 
 
-    /*** Start file copying ***/
+    /*** 3) Start file copying ***/
     
     puts_("Copying...\n");
     
@@ -388,7 +384,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
   
   
   
-    /*** Add the file name in destination directory ***/
+    /*** 4) Add the file name in destination directory ***/
     
     if (dst_cluster == 0) // destination directory is root directory
         load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
@@ -509,7 +505,6 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
     struct Root_Entry *file_entry, *target_dir_entry;
     uint16_t *fat16 = (uint16_t *)fat;
     uint16_t next_cluster, free_cluster, target_cluster = 0;
-    char fat_std[50];
     char target_token[50];
 
 
@@ -524,8 +519,7 @@ void remove_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_
     }    
             
     // Searches the file in directory
-    fat_standard(upper_case(target_token), fat_std);
-    file_entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
+    file_entry = find_file(target_dir_entry, bpb->root_entry_count, target_token);
     if (file_entry == 0) {
         printf_("File '%s' not found bastard!!!\n", target_token);
         return;
@@ -576,7 +570,6 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
     uint8_t src_file_specified, dst_file_specified;
     struct Root_Entry *entry, *target_dir_entry;
     uint16_t i;
-    char fat_std[20];
     char src_name[FILE_NAME_SIZE + 1], dst_name[FILE_NAME_SIZE + 1];
     uint8_t src_entry[32];
     uint8_t mv_dir = 0;
@@ -621,8 +614,7 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
     
     // Searches the 'src_name' entry in its parent directory
     // Here 'src_name' is file or directory name
-    fat_standard(upper_case(src_name), fat_std);
-    entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
+    entry = find_file(target_dir_entry, bpb->root_entry_count, src_name);
     if (entry == 0) {
         printf_("'%s' not found bastard!!!\n", src_name);
         return;
@@ -678,8 +670,7 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
     
     // Searches 'dst_name' in destination directory   
     // Here 'dst_name' is file or directory name
-    fat_standard(upper_case(dst_name), fat_std);    
-    entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
+    entry = find_file(target_dir_entry, bpb->root_entry_count, dst_name);
     if (entry == 0) { // name not found in destination directory
         
         // Find available entry on destination directory
@@ -740,11 +731,9 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
         load_file(fat, entry_src_cluster, temp_ram_area, bpb, temp_ram_area);    
     target_dir_entry = (struct Root_Entry *)temp_ram_area;
     
-    // Here 'src_name' is file or directory name
-    fat_standard(upper_case(src_name), fat_std);
-    
+    // Here 'src_name' is file or directory name    
     // Searches the name in the source directory
-    entry = find_file(target_dir_entry, bpb->root_entry_count, fat_std);
+    entry = find_file(target_dir_entry, bpb->root_entry_count, src_name);
     
     // To remove a file/directory, set 0xE5 to the DIR_Name[0] to free the entry.
     //  https://elm-chan.org/docs/fat_e.html#dir_struct
