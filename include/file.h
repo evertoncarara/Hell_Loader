@@ -19,23 +19,22 @@ char *upper_case(char *str) {
 // Return the file directory entry or NULL if not found
 struct Root_Entry *find_file(struct Root_Entry *dir_entry, uint16_t count, char *name) {
     
-    uint16_t found = 1;
     struct Root_Entry *search_entry = (struct Root_Entry *)0;
     char name_fat_std[FILE_NAME_SIZE];
-    
-    fat_standard(upper_case(name), name_fat_std);  
-   
+    uint8_t c;
+       
+    fat_standard(upper_case(name), name_fat_std);
+       
     for(uint16_t entry = 0; entry < count; entry++, dir_entry++)  {
         
-        found = 1;     
-        for(uint8_t c = 0; c < FILE_NAME_SIZE; c++) {
+        for (c = 0; c < FILE_NAME_SIZE; c++) {
             if (dir_entry->name[c] != name_fat_std[c]) {
-                found = 0;
                 search_entry = (struct Root_Entry *)0;
                 break;
             }
         }
-        if (found) {
+
+        if (c == FILE_NAME_SIZE) { // found!!!
             search_entry = dir_entry;
             break;
         }
@@ -161,7 +160,7 @@ int get_free_clusters(uint8_t *fat, struct BPB *bpb, uint32_t count, uint16_t *c
     uint32_t i, j;
 
     for (i = 0, j = 0; i < entries && j < count; i++)
-        if (fat16[i] == 0) // free ?
+        if (fat16[i] == 0) // free 
             clusters[j++] = i;
         
             
@@ -171,6 +170,16 @@ int get_free_clusters(uint8_t *fat, struct BPB *bpb, uint32_t count, uint16_t *c
     }
         
     return 0;
+}
+
+struct Root_Entry *load_dir(uint8_t *fat, struct BPB *bpb,uint16_t cluster, uint32_t temp_ram_area) {
+    
+    if (cluster == 0)
+        load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
+    else
+        load_file(fat, cluster, temp_ram_area, bpb, temp_ram_area);
+        
+    return (struct Root_Entry *)temp_ram_area; 
 }
 
 
@@ -225,13 +234,7 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
         aux_cluster = entry->current_cluster_low;
         
         // Load the next directory
-        if (aux_cluster == 0) // root 
-            load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
-        else // ordinary directory
-            load_file(fat, aux_cluster, temp_ram_area, bpb, temp_ram_area);
-        
-        // Point the loaded directory
-        entry = (struct Root_Entry *)temp_ram_area;
+        entry = load_dir (fat, bpb, aux_cluster, temp_ram_area);
         strcpy_(token, next);
     }
         
@@ -251,11 +254,7 @@ struct Root_Entry *follow_path (uint8_t *fat, struct BPB *bpb, struct Root_Entry
             *file_specified = 0;
                     
             *target_cluster = target_entry->current_cluster_low;        
-            if (target_entry->current_cluster_low == 0)
-                load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
-            else
-                load_file(fat, target_entry->current_cluster_low, temp_ram_area, bpb, temp_ram_area);
-            entry = (struct Root_Entry *)temp_ram_area;        
+            entry = load_dir(fat, bpb, target_entry->current_cluster_low, temp_ram_area);
         }
     }
         
@@ -351,8 +350,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
         }
         
         // Add source file name when only destination directory is specified
-        strcpy_(dst_name, src_file_name);        
-        
+        strcpy_(dst_name, src_file_name);       
     }
     
     
@@ -386,12 +384,7 @@ void copy_file (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_en
   
     /*** 4) Add the file name in destination directory ***/
     
-    if (dst_cluster == 0) // destination directory is root directory
-        load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
-    else
-        load_file(fat, dst_cluster, temp_ram_area, bpb, temp_ram_area);
-    
-    dst_dir_entry = (struct Root_Entry *)temp_ram_area;
+    dst_dir_entry = load_dir (fat, bpb, dst_cluster, temp_ram_area);
     
     // Find entry on destination directory
     for (i = 0, entry = dst_dir_entry; i < bpb->root_entry_count; i++, entry++) {
@@ -468,11 +461,7 @@ void make_dir (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_ent
         
     
     // Load parent directory
-    if (parent_cluster == 0)
-        load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
-    else
-        load_file(fat, parent_cluster, temp_ram_area, bpb, temp_ram_area);    
-    parent_entry = (struct Root_Entry *)temp_ram_area;
+    parent_entry = load_dir (fat, bpb, parent_cluster, temp_ram_area);
     
     // Find entry in the parent directory
     for (i = 0, entry = parent_entry; i < bpb->root_entry_count; i++, entry++) {
@@ -583,8 +572,9 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
 
     target_dir_entry = follow_path (fat, bpb, current_dir_entry, current_dir_cluster, src, temp_ram_area, src_name, &src_file_specified, &entry_src_cluster);
  
-    // When moving file, 'entry_src_cluster' corresponds to the parent directory cluster of the file entry
-    // When moving directory, 'entry_src_cluster' corresponds to the directory cluster 
+    // Here,
+    // when moving file, 'entry_src_cluster' corresponds to the parent directory cluster of the file entry
+    // when moving directory, 'entry_src_cluster' corresponds to the directory cluster 
     
 
     
@@ -602,11 +592,7 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
         entry_src_cluster = target_dir_entry->current_cluster_low;
       
         // Load the parent directory
-        if (entry_src_cluster == 0)
-            load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
-        else
-            load_file(fat, entry_src_cluster, temp_ram_area, bpb, temp_ram_area);    
-        target_dir_entry = (struct Root_Entry *)temp_ram_area;
+        target_dir_entry = load_dir(fat, bpb, entry_src_cluster, temp_ram_area);
     }
     
     // Here 'entry_src_cluster' is the cluster where is the source entry of directory/file
@@ -652,7 +638,7 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
         return;
     }
    
-    // When moving file, if 'dst_file_specified'' is false,
+    // When moving file, if 'dst_file_specified' is false,
     // means the destination is a directory, so the destination file
     // will have the same name as the source
     if (!dst_file_specified) 
@@ -712,7 +698,7 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
     if (mv_dir) {
         struct Root_Entry *dot_dot_entry;
         
-        // 'src_dir_cluster' cluster of the move directory
+        // 'src_dir_cluster' cluster of the moved directory
         load_file(fat, src_dir_cluster, temp_ram_area, bpb, temp_ram_area);    
         dot_dot_entry = entry = (struct Root_Entry *)temp_ram_area;
         dot_dot_entry++;
@@ -725,11 +711,7 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
     /*** 3) Remove entry from source directory ***/
     
     // Load the source directory
-    if (entry_src_cluster == 0)
-        load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
-    else
-        load_file(fat, entry_src_cluster, temp_ram_area, bpb, temp_ram_area);    
-    target_dir_entry = (struct Root_Entry *)temp_ram_area;
+    target_dir_entry = load_dir (fat, bpb, entry_src_cluster, temp_ram_area);
     
     // Here 'src_name' is file or directory name    
     // Searches the name in the source directory
@@ -743,7 +725,6 @@ void move (uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, 
     // Update current directory on RAM
     if (entry_src_cluster == current_dir_cluster)
         memcpy_((uint8_t *)current_dir_entry, (uint8_t *)target_dir_entry, bpb->root_entry_count * 32); 
-
 }
 
 

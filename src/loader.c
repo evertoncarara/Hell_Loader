@@ -538,7 +538,7 @@ void main() {
     char linux_img[20], ramdiskfs[20];
     char token[100];
     uint32_t addr;
-    char file_name[20], fat_name[20];
+    char name[20];
     uint16_t n;
     char current_dir[20];
     current_dir[0] = '\0';
@@ -557,7 +557,7 @@ void main() {
     current_dir_cluster = 0;
     
     /*** Move file test ***/
-    /*strcpy_(src, "io.sys");
+    strcpy_(src, "io.sys");
     strcpy_(dst, "flash2/fb/sb16");
     move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
     
@@ -594,7 +594,7 @@ void main() {
     //      xcopy2.exe
     //      read.me
     //      go.bat    
-*/
+
 
     /*** Move directory test ***/
     /*strcpy_(src, "flash2");
@@ -637,20 +637,19 @@ void main() {
             break;
             
             case CD:
-                get_token(cmd_line, n, file_name);
-                fat_standard(file_name, fat_name);
+                get_token(cmd_line, n, name);
                 
-                if (!strcmp_(file_name, "."))
+                if (!strcmp_(name, "."))
                     break;
                     
-                if (pwd_top() == 0 && !strcmp_(file_name, "..")) // cd .. on root
+                if (pwd_top() == 0 && !strcmp_(name, "..")) // cd .. on root
                     break;                   
                 
             
-                file_entry = find_file(current_dir_entry, bpb->root_entry_count, fat_name);
+                file_entry = find_file(current_dir_entry, bpb->root_entry_count, name);
                 
                 if (file_entry == 0) {
-                    printf_("'%s' not found bastard!!!\n",file_name);
+                    printf_("'%s' not found bastard!!!\n",name);
                     break;
                 }
                              
@@ -658,7 +657,7 @@ void main() {
                     current_dir_cluster = file_entry->current_cluster_low;
                     load_file(fat, current_dir_cluster, (uint32_t)current_dir_entry, bpb, TEMP_LOAD_ADDR);
                     
-                    if (!strcmp_(file_name, "..")) {
+                    if (!strcmp_(name, "..")) {
                         strcpy_(current_dir, pwd_pop());
                         
                         if (pwd_top() == 0) {// return to root
@@ -668,14 +667,14 @@ void main() {
                     }
                     else {
                         pwd_push(current_dir);
-                        strcpy_(current_dir, file_name);                
+                        strcpy_(current_dir, name);                
                     }               
                 }
                 else if (file_entry->attributes == ARCHIVE) {
-                    printf_("'%s' is not directory bastard!!!\n",file_name);
+                    printf_("'%s' is not directory bastard!!!\n",name);
                 }
                 else
-                    printf_("'%s' not found bastard!!!\n",file_name);
+                    printf_("'%s' not found bastard!!!\n",name);
             break;
         
             case CLEAR:
@@ -687,18 +686,17 @@ void main() {
             break;
             
             case MORE:
-                get_token(cmd_line, n, file_name);
-                fat_standard(file_name, fat_name);
+                get_token(cmd_line, n, name);
                                                
-                file_entry = find_file(current_dir_entry, bpb->root_entry_count, fat_name);
+                file_entry = find_file(current_dir_entry, bpb->root_entry_count, name);
                 
                 if (file_entry == 0) {
-                    printf_("File '%s' not found bastard!!!\n", file_name);
+                    printf_("File '%s' not found bastard!!!\n", name);
                     break;
                 }
                 
                 if (file_entry->attributes != ARCHIVE) {
-                    printf_("'%s' is not a file bastard!!!\n", file_name);
+                    printf_("'%s' is not a file bastard!!!\n", name);
                     break;
                 }
                 
@@ -716,10 +714,9 @@ void main() {
             break;
         
             case LOAD:
-                n = get_token(cmd_line, n, file_name);
-                fat_standard(file_name, fat_name);
+                n = get_token(cmd_line, n, name);
                 
-                if (strlen_(file_name) == 0) {
+                if (strlen_(name) == 0) {
                     puts_("Sintax: load <file> <address>\n");
                     break;
                 }
@@ -732,23 +729,23 @@ void main() {
                     break;
                 }
                 
-                file_entry = find_file(current_dir_entry, bpb->root_entry_count, fat_name);
+                file_entry = find_file(current_dir_entry, bpb->root_entry_count, name);
                 
                 if (file_entry == 0) {
-                    printf_("File %s not found bastard!!!\n", file_name); 
+                    printf_("File %s not found bastard!!!\n", name); 
                     break;
                 }
                 
                 if (file_entry->attributes != ARCHIVE) {
-                    printf_("'%s' is not a file bastard!!!\n", file_name); 
+                    printf_("'%s' is not a file bastard!!!\n", name); 
                     break;
                 }
                 
                 init_cluster = file_entry->current_cluster_low;
 
                 if (load_file(fat, init_cluster, addr, bpb, TEMP_LOAD_ADDR) == 0) {
-                    printf_("%s: loaded %d bytes at [%X]\n",file_name, file_entry->size, TEMP_LOAD_ADDR);                
-                    printf_("%s: copied %d bytes to [%X]\n",file_name, file_entry->size, addr);
+                    printf_("%s: loaded %d bytes at [%X]\n",name, file_entry->size, TEMP_LOAD_ADDR);                
+                    printf_("%s: copied %d bytes to [%X]\n",name, file_entry->size, addr);
                 }           
             break;
             
@@ -873,8 +870,7 @@ void main() {
                 if (cmd_line[0] == '\0')    // cmd_line is  empty
                     break;
                 
-                fat_standard(cmd_line, fat_name);         
-                file_entry = find_file(current_dir_entry, bpb->root_entry_count, fat_name);
+                file_entry = find_file(current_dir_entry, bpb->root_entry_count, cmd_line);
                 
                 if (file_entry == 0) {
                     printf_("%s: command not found bastard!!!\n", cmd_line);
