@@ -7,7 +7,6 @@
 #include "printf.h"
 #include "linux.h"
 #include "dos.h"
-#include "pwd.h"  
 #include "doskey.h"
 #include "more.h"
 
@@ -546,18 +545,15 @@ void main() {
     // Copy/move files
     char src[50], dst[50];
     
-    // Initialize sub-directory names stack
-    pwd_init();
-    
     // Initialize command history buffer
     doskey_init();
     
-    strcpy_(current_dir, "root");   
+    strcpy_(current_dir, "ROOT");   
     prompt(current_dir);
     current_dir_cluster = 0;
     
     /*** Move file test ***/
-    strcpy_(src, "io.sys");
+/*    strcpy_(src, "io.sys");
     strcpy_(dst, "flash2/fb/sb16");
     move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
     
@@ -594,7 +590,7 @@ void main() {
     //      xcopy2.exe
     //      read.me
     //      go.bat    
-
+*/
 
     /*** Move directory test ***/
     /*strcpy_(src, "flash2");
@@ -637,46 +633,49 @@ void main() {
             break;
             
             case CD:
-                get_token(cmd_line, n, name);
-                
-                if (!strcmp_(name, "."))
-                    break;
-                    
-                if (pwd_top() == 0 && !strcmp_(name, "..")) // cd .. on root
-                    break;                   
-                
-            
-                file_entry = find_file(current_dir_entry, bpb->root_entry_count, name);
-                
-                if (file_entry == 0) {
-                    printf_("'%s' not found bastard!!!\n",name);
+                get_token(cmd_line, n, dst);                
+     
+                uint8_t file_specified;
+                file_entry = follow_path(fat, bpb, current_dir_cluster, dst, TEMP_LOAD_ADDR, name, &file_specified, &init_cluster);
+                               
+                if (file_specified) {
+                    printf_("'%s' not found bastard!!!\n",dst);
                     break;
                 }
-                             
-                if (file_entry->attributes == DIRECTORY) { // Ordinary directory 
-                    current_dir_cluster = file_entry->current_cluster_low;
-                    load_file(fat, current_dir_cluster, (uint32_t)current_dir_entry, bpb, TEMP_LOAD_ADDR);
+                
+                current_dir_cluster = init_cluster;
+                memcpy_((uint8_t *)current_dir_entry, (uint8_t *)file_entry, bpb->root_entry_count * 32); 
+                
+                
+                // When returning to parent directory, the parent of target directory
+                // must be loaded to access the target directory entry to get its name
+                if (!strcmp_(dst, "..")) {
+                    struct Root_Entry *parent;
+                    parent = file_entry;
+                    parent++;   // Points the second entry (..)
+                    parent = load_dir(fat, bpb, parent->current_cluster_low, TEMP_LOAD_ADDR);
                     
-                    if (!strcmp_(name, "..")) {
-                        strcpy_(current_dir, pwd_pop());
-                        
-                        if (pwd_top() == 0) {// return to root
-                            load_root_dir((uint8_t *)current_dir_entry, bpb, TEMP_LOAD_ADDR);
-                            //puts_("load_root_dir\n");
+                    // Searches for the target entry by its cluster
+                    uint16_t i, j;
+                    for (i = 0; i < bpb->root_entry_count; i++, parent++)
+                        if (parent->current_cluster_low == current_dir_cluster) {
+                            
+                            for (j = 0; j < FILE_NAME_SIZE && parent->name[j] != ' '; j++)
+                                name[j] = parent->name[j];
+                            
+                            name[j] = '\0';
+                            break;
                         }
-                    }
-                    else {
-                        pwd_push(current_dir);
-                        strcpy_(current_dir, name);                
-                    }               
                 }
-                else if (file_entry->attributes == ARCHIVE) {
-                    printf_("'%s' is not directory bastard!!!\n",name);
-                }
+                
+                if (current_dir_cluster == 0)
+                    strcpy_(current_dir, "ROOT");
                 else
-                    printf_("'%s' not found bastard!!!\n",name);
-            break;
-        
+                    strcpy_(current_dir, name);
+                
+                break;
+                
+                
             case CLEAR:
                 clear_screen();
             break;
@@ -779,8 +778,8 @@ void main() {
             break;
             
             case PWD:
-                pwd_print();
-                printf_("%s>\n",current_dir);
+                //pwd_print();
+                //printf_("%s>\n",current_dir);
             break;
             
             case HISTORY:

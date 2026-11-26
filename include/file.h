@@ -203,8 +203,7 @@ struct Root_Entry *follow_path(uint8_t *fat, struct BPB *bpb, uint16_t current_d
     else // current directory
         aux_cluster = current_dir_cluster;
      
-    load_dir(fat, bpb, aux_cluster, temp_ram_area);
-    entry = (struct Root_Entry *)temp_ram_area;
+    entry = load_dir(fat, bpb, aux_cluster, temp_ram_area);
 
     // Follows the directory path to find the target name
     strcpy_(token, strtok_(name, "/")); // Initialize tokenizer
@@ -407,13 +406,13 @@ void make_dir(uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entr
     entry = (struct Root_Entry *)temp_ram_area;
 
     // Current directory entry
-    strcpy_(entry->name, ".          ");
+    strcpy_(entry->name, ".          ");    // FAT16 standard name (11 chars)
     entry->attributes = DIRECTORY;   
     entry->current_cluster_low = dst_cluster;
     entry++;
     
     // Parent directory entry
-    strcpy_(entry->name, "..         ");
+    strcpy_(entry->name, "..         ");    // FAT16 standard name (11 chars)
     entry->attributes = DIRECTORY;   
     entry->current_cluster_low = parent_cluster;
     
@@ -425,7 +424,7 @@ void make_dir(uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entr
     // Load parent directory
     parent_entry = load_dir (fat, bpb, parent_cluster, temp_ram_area);
     
-    // Find entry in the parent directory
+    // Find available entry in the parent directory
     for (i = 0, entry = parent_entry; i < bpb->root_entry_count; i++, entry++) {
         if (entry->name[0] == 0 || entry->name[0] == (char)0xE5)
             break;
@@ -656,8 +655,7 @@ void move(uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entry, u
         struct Root_Entry *dot_dot_entry;
         
         // 'src_dir_cluster' cluster of the moved directory
-        load_file(fat, src_dir_cluster, temp_ram_area, bpb, temp_ram_area);    
-        dot_dot_entry = entry = (struct Root_Entry *)temp_ram_area;
+        dot_dot_entry = entry = load_dir (fat, bpb, src_dir_cluster, temp_ram_area);
         dot_dot_entry++;
         dot_dot_entry->current_cluster_low = dst_cluster;        
         update_disk_dir ((uint8_t *)entry, bpb, src_dir_cluster, temp_ram_area);
