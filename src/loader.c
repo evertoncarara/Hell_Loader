@@ -127,17 +127,6 @@ uint16_t get_token(char *str, uint16_t n, char *token) {
 }
 
 
-
-
-
-void run(uint32_t addr) {
-
-    void (*func_ptr)(void) = (void (*)(void))addr;
-        
-    func_ptr();
-}
-
-
 void more(uint32_t addr, uint32_t fsize) {
 
     char *ptr = (char *)addr;
@@ -650,20 +639,13 @@ void main() {
                 // When returning to parent directory, the parent of target directory
                 // must be loaded to access the target directory entry to get its name
                 if (!strcmp_(dst, "..")) {
-                    struct Root_Entry *parent;
-                    parent = file_entry;
-                    parent++;   // Points the second entry (..)
-                    parent = load_dir(fat, bpb, parent->current_cluster_low, TEMP_LOAD_ADDR);
+                    file_entry++;   // Points the second entry (..)
+                    file_entry = load_dir(fat, bpb, file_entry->current_cluster_low, TEMP_LOAD_ADDR);
                     
                     // Searches for the target entry by its cluster
-                    uint16_t i, j;
-                    for (i = 0; i < bpb->root_entry_count; i++, parent++)
-                        if (parent->current_cluster_low == current_dir_cluster) {
-                            
-                            for (j = 0; j < FILE_NAME_SIZE && parent->name[j] != ' '; j++)
-                                name[j] = parent->name[j];
-                            
-                            name[j] = '\0';
+                    for (uint16_t i = 0; i < bpb->root_entry_count; i++, file_entry++)
+                        if (file_entry->current_cluster_low == current_dir_cluster) {
+                            strcpy_(name, strtok_(file_entry->name," ")); // Remove trailing spaces
                             break;
                         }
                 }
@@ -756,8 +738,9 @@ void main() {
                     break;
                 }
                 
-                addr = atoi_(token);        
-                run(addr);
+                addr = atoi_(token);                        
+                void (*func_ptr)(void) = (void (*)(void))addr;        
+                func_ptr();
             break;
             
             case DUMP:
@@ -778,8 +761,26 @@ void main() {
             break;
             
             case PWD:
-                //pwd_print();
-                //printf_("%s>\n",current_dir);
+                struct Root_Entry *dir = current_dir_entry;             
+                uint16_t parent_cluster, current_cluster;
+                parent_cluster = current_dir_cluster;
+
+                while (parent_cluster != 0) {
+                    current_cluster = dir->current_cluster_low;
+                    
+                    file_entry = dir;
+                    file_entry++;   // points the parent entry (..)
+                    parent_cluster = file_entry->current_cluster_low; // get parent cluster
+                    dir = file_entry = load_dir(fat, bpb, parent_cluster, TEMP_LOAD_ADDR);
+                    
+                    // Find directory entry
+                    for (uint16_t i = 0; i < bpb->root_entry_count; i++, file_entry++)
+                        if (file_entry->current_cluster_low == current_cluster) {
+                            printf_("<%s",strtok_(file_entry->name," ")); // Removes trailing spaces
+                            break;
+                        }
+                }                
+                puts_("<ROOT\n");
             break;
             
             case HISTORY:
