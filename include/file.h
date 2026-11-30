@@ -45,7 +45,7 @@ struct Root_Entry *find_file(struct Root_Entry *dir_entry, uint16_t count, char 
 }
 
 
-int load_file(uint8_t *fat, uint16_t init_cluster, uint32_t addr, struct BPB *bpb, uint32_t temp_ram_area) {
+int load_file(uint8_t *fat, struct BPB *bpb, uint16_t init_cluster, uint32_t addr,  uint32_t temp_ram_area) {
 
     uint16_t current_cluster = init_cluster;
     uint32_t current_load_addr = addr;
@@ -69,7 +69,7 @@ int load_file(uint8_t *fat, uint16_t init_cluster, uint32_t addr, struct BPB *bp
                 return -1;
         }
         
-        current_cluster = load_clusters(fat, current_cluster, 1, temp_ram_area, bpb);
+        current_cluster = load_clusters(fat, bpb, current_cluster, 1, temp_ram_area);
         
         // BIOS cant access memory above 1MiB
         memcpy_((uint8_t *)current_load_addr, (uint8_t *)temp_ram_area, bpb->sectors_per_cluster * bpb->bytes_per_sector);
@@ -172,12 +172,12 @@ int get_free_clusters(uint8_t *fat, struct BPB *bpb, uint32_t count, uint16_t *c
     return 0;
 }
 
-struct Root_Entry *load_dir(uint8_t *fat, struct BPB *bpb,uint16_t cluster, uint32_t temp_ram_area) {
+struct Root_Entry *load_dir(uint8_t *fat, struct BPB *bpb, uint16_t cluster, uint32_t temp_ram_area) {
     
     if (cluster == 0)
         load_root_dir((uint8_t *)temp_ram_area, bpb, temp_ram_area);
     else
-        load_file(fat, cluster, temp_ram_area, bpb, temp_ram_area);
+        load_file(fat, bpb, cluster, temp_ram_area, temp_ram_area);
         
     return (struct Root_Entry *)temp_ram_area; 
 }
@@ -238,7 +238,7 @@ struct Root_Entry *follow_path(uint8_t *fat, struct BPB *bpb, uint16_t current_d
     *target_cluster = aux_cluster;
     *file_specified = 1;  
         
-    // Here 'token' is file or directory name
+    // Here 'token' is file or directory name (last token in 'name')
     strcpy_(target_token, token);
     
     
@@ -331,9 +331,9 @@ void copy_file(uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_ent
     
     // Copy file cluster by cluster and update FAT on RAM
     for (i = 0; i < cluster_count; i++) {
-        next_cluster_read = load_clusters (fat, next_cluster_read, 1, temp_ram_area, bpb);      
+        next_cluster_read = load_clusters (fat, bpb, next_cluster_read, 1, temp_ram_area);      
         next_cluster_write = (i == cluster_count - 1) ? END_OF_CHAIN : clusters[i + 1];     
-        write_cluster (clusters[i], temp_ram_area, bpb);
+        write_cluster (bpb, clusters[i], temp_ram_area);
         
         // Set next cluster on FAT
         fat16[clusters[i]] = next_cluster_write; 
@@ -402,7 +402,7 @@ void make_dir(uint8_t *fat, struct BPB *bpb, struct Root_Entry *current_dir_entr
     fat16[dst_cluster] = END_OF_CHAIN; 
     
     // Set the sub-directory special entries (dot entries)
-    load_file(fat, dst_cluster, temp_ram_area, bpb, temp_ram_area);
+    load_file(fat, bpb, dst_cluster, temp_ram_area, temp_ram_area);
     entry = (struct Root_Entry *)temp_ram_area;
 
     // Current directory entry

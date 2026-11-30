@@ -100,7 +100,6 @@ void prompt(char *current_dir_entry) {
     
     static unsigned int count = 0;
     
-    //printf_("%d:\\%s> ",count++, current_dir_entry);
     printf_("%d:%s> ",count++, current_dir_entry);
     prompt_cursor();
 }
@@ -518,15 +517,13 @@ void main() {
     
     mem_report();
 
-
     
     uint16_t init_cluster, current_dir_cluster;
-    void (*func_ptr)(void) = (void (*)(void))TEMP_LOAD_ADDR;
     char cmd_line[100];
     char linux_img[20], ramdiskfs[20];
     char token[100];
     uint32_t addr;
-    char name[20];
+    char name[20], *tk;
     uint16_t n;
     char current_dir[20];
     current_dir[0] = '\0';
@@ -682,7 +679,7 @@ void main() {
                 }
                 
                 init_cluster = file_entry->current_cluster_low;
-                load_file(fat, init_cluster, HIGH_MEMORY, bpb, TEMP_LOAD_ADDR);
+                load_file(fat, bpb, init_cluster, HIGH_MEMORY, TEMP_LOAD_ADDR);
                 more(HIGH_MEMORY, file_entry->size);
             break;
             
@@ -724,7 +721,7 @@ void main() {
                 
                 init_cluster = file_entry->current_cluster_low;
 
-                if (load_file(fat, init_cluster, addr, bpb, TEMP_LOAD_ADDR) == 0) {
+                if (load_file(fat, bpb, init_cluster, addr, TEMP_LOAD_ADDR) == 0) {
                     printf_("%s: loaded %d bytes at [%X]\n",name, file_entry->size, TEMP_LOAD_ADDR);                
                     printf_("%s: copied %d bytes to [%X]\n",name, file_entry->size, addr);
                 }           
@@ -803,24 +800,22 @@ void main() {
                 mem_write(&cmd_line[n]);// n: skips the command 'mwrite'
             break;
             
-            case COPY:               
-                n = get_token(cmd_line, n, src);
+            case COPY:                         
+                strtok_(cmd_line, " "); // Skip copy command
                 
-                if (strlen_(src) == 0) {
+                tk = strtok_(0, " ");
+                if (tk == NULL) {
                     puts_("Sintax: cp <src_file> <destination file or directory>\n");
                     break;
                 }
+                strcpy_(src, tk);
                 
-                n = get_token(cmd_line, n, dst);
-                
-                if (strlen_(dst) == 0) {
+                tk = strtok_(0, " ");
+                if (tk == NULL) {
                     puts_("Sintax: cp <src_file> <destination file or directory>\n");
                     break;
-                }                
-               
-                //strtok_(cmd_line, " "); // Skip copy command
-                //strcpy_(src, strtok_(0, " "));
-                //strcpy_(dst, strtok_(0, " "));
+                }
+                strcpy_(dst, tk);               
 
                 copy_file(fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
             break;
@@ -848,19 +843,21 @@ void main() {
             break;
             
             case MV:               
-                n = get_token(cmd_line, n, src);
+                strtok_(cmd_line, " "); // Skip copy command
                 
-                if (strlen_(src) == 0) {
-                    puts_("Sintax: mv <name> <new name>\n");
+                tk = strtok_(0, " ");
+                if (tk == NULL) {
+                    puts_("Sintax: mv <source> <destination>\n");
                     break;
                 }
+                strcpy_(src, tk);
                 
-                n = get_token(cmd_line, n, dst);
-                
-                if (strlen_(dst) == 0) {
-                    puts_("Sintax: mv <name> <new name>\n");
+                tk = strtok_(0, " ");
+                if (tk == NULL) {
+                    puts_("Sintax: mv <source> <destination>\n");
                     break;
-                }                
+                }
+                strcpy_(dst, tk);                
 
                 move (fat, bpb, current_dir_entry, current_dir_cluster, src, dst, TEMP_LOAD_ADDR);
             break;
@@ -884,7 +881,7 @@ void main() {
                 
                 init_cluster = file_entry->current_cluster_low;
 
-                load_file(fat, init_cluster, HIGH_MEMORY, bpb, TEMP_LOAD_ADDR);                   
+                load_file(fat, bpb, init_cluster, HIGH_MEMORY, TEMP_LOAD_ADDR);                   
                 printf_("%s: loaded %d bytes at [%X]\n",cmd_line, file_entry->size, TEMP_LOAD_ADDR);                
                 printf_("%s: copied %d bytes to [%X]\n",cmd_line, file_entry->size, HIGH_MEMORY);
                 func_ptr = (void (*)(void))HIGH_MEMORY;

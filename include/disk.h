@@ -13,7 +13,7 @@ void linear2segmented(uint32_t addr, uint16_t *segment, uint16_t *offset) {
 
 
 // Returns the next cluster
-uint16_t load_clusters(uint8_t *fat, uint16_t init_cluster, uint16_t count, uint32_t addr, struct BPB *bpb) {
+uint16_t load_clusters(uint8_t *fat, struct BPB *bpb, uint16_t init_cluster, uint16_t count, uint32_t addr) {
 
     uint16_t current_cluster = init_cluster;
     uint32_t lba;
@@ -43,7 +43,7 @@ uint16_t load_clusters(uint8_t *fat, uint16_t init_cluster, uint16_t count, uint
 
 
 // Write one cluster on disk
-void write_cluster(uint16_t init_cluster, uint32_t addr, struct BPB *bpb) {
+void write_cluster(struct BPB *bpb, uint16_t init_cluster, uint32_t addr) {
 
     uint16_t current_cluster = init_cluster;
     uint32_t lba;

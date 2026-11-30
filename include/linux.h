@@ -3,7 +3,7 @@
 
 
 struct setup_header {
-    uint8_t        setup_sects;
+    uint8_t     setup_sects;
     uint16_t    root_flags;
     uint32_t    syssize;
     uint16_t    ram_size;
@@ -73,7 +73,7 @@ int8_t load_linux(uint8_t *fat, struct Root_Entry *root_entry, struct BPB *bpb, 
     
     // Read first cluster just to get the setup_sects
     init_cluster = file_entry->current_cluster_low;
-    load_clusters(fat, init_cluster, 1, RUN_LINUX_ADDR, bpb);
+    load_clusters(fat, bpb, init_cluster, 1, RUN_LINUX_ADDR);
     kernel_header = (struct setup_header *)(RUN_LINUX_ADDR + 0x1F1); // Last bytes of kernel boot sector
     
     // Read boot sector and kernel setup
@@ -85,7 +85,7 @@ int8_t load_linux(uint8_t *fat, struct Root_Entry *root_entry, struct BPB *bpb, 
 
     clusters2sectors = (kernel_header->setup_sects + 1) / bpb->sectors_per_cluster;        
       
-    init_cluster = load_clusters(fat, init_cluster, clusters2sectors, RUN_LINUX_ADDR, bpb);
+    init_cluster = load_clusters(fat, bpb, init_cluster, clusters2sectors, RUN_LINUX_ADDR);
         
     // init_cluster now is the first cluster of protected mode kernel code (skiped boot sector and kernel setup)  
      
@@ -104,7 +104,7 @@ int8_t load_linux(uint8_t *fat, struct Root_Entry *root_entry, struct BPB *bpb, 
     while(init_cluster < END_OF_CHAIN) {
         // Uses here RAMDISK_IMAGE_ADDR as temporary address,
         // to load kernel above 1MiB (protected mode)
-        init_cluster = load_clusters(fat, init_cluster, 1, RAMDISK_IMAGE_ADDR, bpb);
+        init_cluster = load_clusters(fat, bpb, init_cluster, 1, RAMDISK_IMAGE_ADDR);
         memcpy_(load_ptr, (uint8_t *)RAMDISK_IMAGE_ADDR, bpb->sectors_per_cluster * bpb->bytes_per_sector);
         load_ptr += bpb->sectors_per_cluster * bpb->bytes_per_sector;
     }
@@ -126,7 +126,7 @@ int8_t load_linux(uint8_t *fat, struct Root_Entry *root_entry, struct BPB *bpb, 
     // Start ramdiskfs loading
     load_ptr = (uint8_t *)RAMDISK_IMAGE_ADDR;
     while(init_cluster < END_OF_CHAIN) {
-        init_cluster = load_clusters(fat, init_cluster, 1, (uint32_t)load_ptr, bpb);
+        init_cluster = load_clusters(fat, bpb, init_cluster, 1, (uint32_t)load_ptr);
         load_ptr += bpb->sectors_per_cluster * bpb->bytes_per_sector;
     }
     printf_("%s file loaded!\n",ramdiskfs);
